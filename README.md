@@ -3,6 +3,7 @@
 Localhost print agent for Farmora cashier PCs. The Farmora frontend talks to this app over `http://127.0.0.1` to configure printers and silently print invoices. Cashiers run `FarmoraTray.exe` with no console window. A system tray icon shows that the agent is running.
 
 **On-site install & setup (for field developers):** [docs/ON-SITE-SETUP.md](./docs/ON-SITE-SETUP.md)  
+**Client PC setup script (time zone, region, Chrome, Farmora app, tray):** [scripts/Setup-ClientPC.ps1](./scripts/Setup-ClientPC.ps1)  
 **Frontend integration spec:** [docs/FRONTEND.md](./docs/FRONTEND.md)  
 **Backend print PDF / ESC-POS spec (for farmora-backend agents):** [docs/BACKEND-PRINT.md](./docs/BACKEND-PRINT.md)
 

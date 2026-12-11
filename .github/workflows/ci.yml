@@ -27,3 +27,22 @@ jobs:
 
       - name: Test
         run: dotnet test farmora-tray.slnx --configuration Release -p:SelfContained=false --no-build --logger "console;verbosity=normal"
+
+  scripts:
+    name: PowerShell scripts parse
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Windows PowerShell 5.1 is what Setup-ClientPC.cmd runs, so parse with it.
+      - name: Parse scripts with Windows PowerShell
+        shell: powershell
+        run: |
+          $failed = $false
+          Get-ChildItem scripts -Filter *.ps1 | ForEach-Object {
+            $tokens = $null; $errors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile($_.FullName, [ref]$tokens, [ref]$errors) | Out-Null
+            if ($errors) { $failed = $true; $errors | ForEach-Object { Write-Host "::error file=scripts/$($_.Extent.File | Split-Path -Leaf),line=$($_.Extent.StartLineNumber)::$($_.Message)" } }
+            else { Write-Host "OK $($_.Name)" }
+          }
+          if ($failed) { exit 1 }
