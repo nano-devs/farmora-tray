@@ -17,6 +17,7 @@ Farmora Tray is a small Windows program that runs in the background on each clie
 - [ ] This checklist (printed or on phone)
 - [ ] Sample test PDF (optional) and knowing which PC has which printers
 - [ ] **Adobe Acrobat Reader** offline installer (64-bit and 32-bit) on the USB stick, in case the PC has no PDF app or the shop internet is slow
+- [ ] The setup script `scripts/Setup-ClientPC.cmd` and `scripts/Setup-ClientPC.ps1` from this repo on the USB stick (section 2.A). For slow shop internet, put the Chrome Enterprise MSI (`googlechromestandaloneenterprise64.msi`, and `googlechromestandaloneenterprise.msi` for 32-bit PCs, from [chromeenterprise.google](https://chromeenterprise.google/download/)) and both Farmora Tray `Setup.exe` files in the same folder: the script uses them instead of downloading
 
 ### Get the installers (before travel)
 
@@ -49,6 +50,52 @@ Typical printers per PC:
 ## 2. Install Farmora Tray on the PC
 
 Do this **once per client PC**.
+
+### 2.A Setup script (recommended)
+
+`scripts/Setup-ClientPC.ps1` does the Windows prep and the Farmora Tray install in one run:
+
+| Step | Scope |
+|------|-------|
+| Time zone **UTC+8** (`Singapore Standard Time`, i.e. WITA), automatic time sync on, automatic time zone off | Machine (admin) |
+| Cortana turned off by policy; Cortana app removed where it is installed | Machine (admin) |
+| Google Chrome installed or updated from the Chrome Enterprise MSI (Chrome is closed while it updates) | Machine (admin) |
+| Farmora web app (default `https://prima.harten.id`) installed as a Chrome app with a desktop icon, by Chrome policy | Machine (admin) |
+| Region **Indonesia**, regional format **Indonesian (id-ID)** | Cashier user |
+| Taskbar search box and Cortana button hidden | Cashier user |
+| Farmora Tray installed with the matching `Setup.exe` (x64/x86), skipped if already installed; prints the API key and copies it to the clipboard | Cashier user |
+
+It does not touch taskbar pins, printers or the PDF app: do 2.0 and sections 4–5 by hand.
+
+How to run it:
+
+1. Copy `Setup-ClientPC.cmd` and `Setup-ClientPC.ps1` into one folder on the PC or the USB stick (plus the offline installers, if you brought them).
+2. Sign in as the **cashier** Windows account.
+3. Double-click `Setup-ClientPC.cmd`. Do **not** use **Run as administrator**: region, taskbar and Farmora Tray are per-user and must be set as the cashier. The script refuses to run elevated.
+4. Approve the Windows admin prompt (enter admin credentials if the cashier is not an admin). The admin steps run in a second window that closes when it is done.
+5. Read the summary at the end. Each step shows `OK`, `SKIPPED` or `FAILED` with a reason. A failed step does not stop the others. Fix the cause and run the script again: running it twice is safe.
+6. Open Chrome once and wait up to a minute: Chrome installs the Farmora app and puts a **Farmora** icon on the desktop. Check `chrome://policy` lists `WebAppInstallForceList` with no error, and `chrome://apps` shows the app.
+7. Sign out and back in (or restart) so every app picks up the Indonesian regional format.
+
+Options (add them after `Setup-ClientPC.cmd`, or run the `.ps1` in PowerShell):
+
+| Option | Use |
+|--------|-----|
+| `-AppUrl https://farmora.customer.example` | Another site's Farmora URL |
+| `-TimeZoneId "SE Asia Standard Time"` | WIB (UTC+7). `"Tokyo Standard Time"` for WIT (UTC+9) |
+| `-SkipChrome`, `-SkipPwa`, `-SkipTray` | Leave out that step |
+| `-TraySetup <path>`, `-ChromeMsi <path>` | Use these installers instead of looking next to the script or downloading |
+
+A log is saved to `%TEMP%\farmora-setup-<date>.log` (shown at the end).
+
+Notes:
+
+- The Chrome app comes from a policy, so Chrome shows **Managed by your organization** and staff cannot uninstall the app. Remove the value under `HKLM\SOFTWARE\Policies\Google\Chrome\WebAppInstallForceList` to undo it.
+- The app runs in the same Chrome profile as the browser, so the Farmora Tray API key saved in Farmora (5.1) is shared. Its desktop icon replaces the manual icon in 5.3.
+- The Indonesian format uses a comma as the decimal separator and `dd/MM/yyyy` dates in Windows apps.
+- With the script done, continue with 2.0 (PDF app, if needed), then 2.2 step 5 onward (keep the API key), then sections 4–6. Sections 2.1 and 3 are already done.
+
+Without the script, follow 2.0–2.3 below by hand.
 
 ### 2.0 Install a PDF app that can print silently
 
@@ -221,6 +268,8 @@ Invoke-RestMethod http://127.0.0.1:9123/config -Headers $headers
 ### 5.3 Desktop icon to open Farmora
 
 Give the cashier one icon on the desktop that opens Farmora, so they never type the URL or open the wrong browser.
+
+If you ran the setup script (2.A), Chrome already installed Farmora as an app with a desktop icon. Skip to the check at the end of this section.
 
 The shortcut must open the **same browser and profile** where you saved the API key in 5.1. The API key lives in that browser profile's local storage. A plain website shortcut (`.url`) opens the *default* browser, which may be a different browser or profile. If it is, Farmora shows the tray as not configured.
 
