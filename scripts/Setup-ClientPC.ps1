@@ -11,6 +11,7 @@
       - Time zone UTC+8 (Singapore Standard Time = WITA), automatic time sync on,
         automatic time zone off
       - Cortana turned off by policy, Cortana app removed (Windows 10 / early 11)
+      - Taskbar search hidden by policy (Windows 11), so updates do not bring it back
       - Google Chrome installed or updated from the Chrome Enterprise MSI
       - Farmora web app installed as a Chrome app (PWA) by Chrome policy
         WebAppInstallForceList, with a desktop shortcut
@@ -151,8 +152,10 @@ function Invoke-MachineSteps {
         else { "clock synced, now $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" }
     }
 
-    Invoke-Step "Turn off Cortana" {
+    Invoke-Step "Turn off Cortana, hide taskbar search" {
         Set-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' 'AllowCortana' 0
+        # Windows 11: hide search on the taskbar by policy (0 = hidden) so updates cannot bring it back.
+        Set-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' 'SearchOnTaskbarMode' 0
         $removed = @()
         $pkgs = @(Get-AppxPackage -AllUsers -Name $CortanaPackage -ErrorAction SilentlyContinue)
         foreach ($p in $pkgs) {
@@ -161,8 +164,8 @@ function Invoke-MachineSteps {
         }
         $prov = @(Get-AppxProvisionedPackage -Online | Where-Object { $_.DisplayName -eq $CortanaPackage })
         foreach ($p in $prov) { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName | Out-Null }
-        if ($removed.Count -gt 0 -or $prov.Count -gt 0) { "policy set, Cortana app removed" }
-        else { "policy set (Cortana app not installed)" }
+        if ($removed.Count -gt 0 -or $prov.Count -gt 0) { "policies set, Cortana app removed" }
+        else { "policies set (Cortana app not installed)" }
     }
 
     if ($SkipChrome) { Add-Skipped "Install / update Google Chrome" "-SkipChrome" }
@@ -233,7 +236,8 @@ function Invoke-MachineSteps {
 
 if ($MachinePart) {
     Invoke-MachineSteps
-    if ($ResultFile) { $script:Results | ConvertTo-Json -Depth 3 | Set-Content -Path $ResultFile -Encoding UTF8 }
+    # -InputObject keeps a one-step list a JSON array (piping would unwrap it).
+    if ($ResultFile) { ConvertTo-Json -InputObject @($script:Results) -Depth 3 | Set-Content -Path $ResultFile -Encoding UTF8 }
     exit 0
 }
 
@@ -260,7 +264,7 @@ if (-not $SkipChrome) { Write-Host "  Chrome will be closed while it updates." -
 
 # 1. Machine-wide steps in an elevated copy of this script.
 Write-Host ""
-Write-Host "==> Admin steps (time zone, Cortana, Chrome, Chrome app). Approve the Windows prompt." -ForegroundColor Cyan
+Write-Host "==> Admin steps (time zone, Cortana and search, Chrome, Chrome app). Approve the Windows prompt." -ForegroundColor Cyan
 $resultFile = Join-Path $env:TEMP ("farmora-setup-admin-{0}.json" -f [guid]::NewGuid())
 $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-MachinePart',
              '-ResultFile', "`"$resultFile`"", '-AppUrl', "`"$AppUrl`"", '-TimeZoneId', "`"$TimeZoneId`"")
@@ -270,7 +274,10 @@ if ($SkipPwa)    { $argList += '-SkipPwa' }
 try {
     Start-Process powershell.exe -ArgumentList $argList -Verb RunAs -Wait
     if (Test-Path $resultFile) {
-        foreach ($r in @(Get-Content $resultFile -Raw | ConvertFrom-Json)) { $script:Results.Add($r) }
+        # Assign first: Windows PowerShell's ConvertFrom-Json emits a JSON array as ONE object,
+        # so @(... | ConvertFrom-Json) would wrap the whole list as a single result.
+        $adminResults = Get-Content $resultFile -Raw | ConvertFrom-Json
+        foreach ($r in $adminResults) { $script:Results.Add($r) }
         Remove-Item $resultFile -ErrorAction SilentlyContinue
     }
     else {

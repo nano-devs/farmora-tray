@@ -58,7 +58,7 @@ Do this **once per client PC**.
 | Step | Scope |
 |------|-------|
 | Time zone **UTC+8** (`Singapore Standard Time`, i.e. WITA), automatic time sync on, automatic time zone off | Machine (admin) |
-| Cortana turned off by policy; Cortana app removed where it is installed | Machine (admin) |
+| Cortana turned off by policy; Cortana app removed where it is installed; taskbar search hidden by policy on Windows 11 | Machine (admin) |
 | Google Chrome installed or updated from the Chrome Enterprise MSI (Chrome is closed while it updates) | Machine (admin) |
 | Farmora web app (default `https://prima.harten.id`) installed as a Chrome app with a desktop icon, by Chrome policy | Machine (admin) |
 | Region **Indonesia**, regional format **Indonesian (id-ID)** | Cashier user |
