@@ -101,19 +101,21 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           VERSION: ${{ steps.payload.outputs.version }}
           TRAY_TAG: ${{ steps.payload.outputs.tag }}
-          SOURCE: ${{ github.event_name == 'pull_request' && format('pull request #{0} ({1})', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0} ({1})', github.ref_name, github.sha) }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           $ErrorActionPreference = 'Stop'
           $tag = 'setup-kit-dev'
+          $source = if ($env:PR_NUMBER) { "pull request #$env:PR_NUMBER ($env:PR_SHA)" } else { "$env:GITHUB_REF_NAME ($env:GITHUB_SHA)" }
           $notes = @"
           Test build of FarmoraSetup.exe, replaced by every Setup kit run that is not for a release.
           Use the FarmoraSetup.exe of the latest release for real installs.
 
           - Build: $env:VERSION
           - Farmora Tray inside: $env:TRAY_TAG
-          - Built from: $env:SOURCE
+          - Built from: $source
           - Built at: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC
           - Run: $env:RUN_URL
           "@
