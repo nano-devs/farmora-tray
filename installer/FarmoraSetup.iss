@@ -51,7 +51,7 @@ Name: timezone; Description: "Set the time zone and sync the clock"; GroupDescri
 Name: drivers;  Description: "Install printer drivers"; GroupDescription: "This PC:"
 Name: chrome;   Description: "Install or update Google Chrome"; GroupDescription: "This PC:"
 Name: pwa;      Description: "Install the Farmora app in Chrome, with a desktop icon"; GroupDescription: "This PC:"
-Name: region;   Description: "Region Indonesia, format English (Indonesia), dates dd/mm/yyyy"; GroupDescription: "The Windows user who started this setup:"
+Name: region;   Description: "Region Indonesia, Indonesian format, dates dd/mm/yyyy"; GroupDescription: "The Windows user who started this setup:"
 Name: taskbar;  Description: "Hide taskbar search and Cortana"; GroupDescription: "The Windows user who started this setup:"
 Name: tray;     Description: "Install Farmora Tray"; GroupDescription: "The Windows user who started this setup:"
 

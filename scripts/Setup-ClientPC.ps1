@@ -20,7 +20,7 @@
         WebAppInstallForceList, with a desktop shortcut
 
     Per user (cashier):
-      - Region Indonesia, regional format English (Indonesia) (en-ID), short date dd/MM/yyyy
+      - Region Indonesia, regional format Indonesian (id-ID), short date dd/MM/yyyy
       - Search box and Cortana button hidden on the taskbar
       - Farmora Tray installed with the release Setup.exe (skipped if already installed)
 
@@ -434,13 +434,12 @@ catch {
 }
 
 # 2. Region.
-if ($SkipRegion) { Add-Skipped "Region Indonesia, format English (Indonesia)" "-SkipRegion" }
+if ($SkipRegion) { Add-Skipped "Region Indonesia, format id-ID" "-SkipRegion" }
 else {
-Invoke-Step "Region Indonesia, format English (Indonesia)" {
+Invoke-Step "Region Indonesia, format id-ID" {
     Set-WinHomeLocation -GeoId $IndonesiaGeoId
-    # English (Indonesia): English day and month names with Indonesian conventions.
-    Set-Culture -CultureInfo 'en-ID'
-    # Pin the short date so it is dd/MM/yyyy whatever this Windows version's en-ID default is.
+    Set-Culture -CultureInfo 'id-ID'
+    # Pin the short date to dd/MM/yyyy (id-ID's default) so it cannot vary by Windows version.
     Set-ItemProperty -Path 'HKCU:\Control Panel\International' -Name 'sShortDate' -Value 'dd/MM/yyyy'
     $shortDate = (Get-ItemProperty 'HKCU:\Control Panel\International').sShortDate
     "home location $((Get-WinHomeLocation).HomeLocation), format $((Get-Culture).Name), short date $shortDate (applies after sign-out)"
