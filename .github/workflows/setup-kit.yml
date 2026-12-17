@@ -1,0 +1,92 @@
+name: Setup kit
+
+# Builds FarmoraSetup.exe (installer/FarmoraSetup.iss): the client PC setup wizard with the
+# setup script, the Farmora Tray Setup.exe files of a release, the newest Chrome Enterprise
+# MSIs and the printer drivers in installer/drivers bundled in.
+#   - Release workflow: runs after each release and attaches FarmoraSetup.exe to it.
+#   - Actions -> Setup kit -> Run workflow: builds it as a workflow artifact, e.g. after
+#     adding drivers or to pick up a newer Chrome, without a new tray release.
+
+on:
+  workflow_dispatch:
+    inputs:
+      tray_tag:
+        description: "Farmora Tray release to bundle, e.g. v0.3.0. Empty: the latest release."
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tray_tag:
+        required: true
+        type: string
+      upload:
+        description: "Attach FarmoraSetup.exe to the tray_tag release."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download installers
+        id: payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRAY_TAG: ${{ inputs.tray_tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+          IS_RELEASE: ${{ inputs.upload }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $payload = 'installer/payload'
+          New-Item -ItemType Directory $payload -Force | Out-Null
+
+          $tag = $env:TRAY_TAG
+          if (-not $tag) { $tag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name }
+          foreach ($rid in 'win-x64', 'win-x86') {
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "FarmoraTrayApp-$rid-Setup.exe" --dir $payload --clobber
+            if ($LASTEXITCODE -ne 0) { throw "FarmoraTrayApp-$rid-Setup.exe not found in release $tag" }
+          }
+          foreach ($msi in 'googlechromestandaloneenterprise64.msi', 'googlechromestandaloneenterprise.msi') {
+            Invoke-WebRequest "https://dl.google.com/dl/chrome/install/$msi" -OutFile "$payload/$msi"
+          }
+          Get-ChildItem $payload | ForEach-Object { "{0,-45} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+          $version = $tag.TrimStart('v')
+          if ($env:IS_RELEASE -ne 'true') { $version = "$version-build.$env:RUN_NUMBER" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build FarmoraSetup.exe
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.payload.outputs.version }}
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DKitVersion=$env:VERSION" installer\FarmoraSetup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FarmoraSetup-${{ steps.payload.outputs.version }}
+          path: installer/Output/FarmoraSetup.exe
+          if-no-files-found: error
+
+      - name: Attach to release
+        if: ${{ inputs.upload }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.payload.outputs.tag }}
+        run: gh release upload $env:TAG installer/Output/FarmoraSetup.exe --repo $env:GITHUB_REPOSITORY --clobber

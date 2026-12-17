@@ -42,6 +42,16 @@
     Path to a Chrome Enterprise MSI. Default: googlechromestandaloneenterprise[64].msi next
     to this script, else downloaded from Google.
 
+.PARAMETER PreferChromeDownload
+    Download the newest Chrome MSI first and use the bundled one only when the download
+    fails. The setup wizard (installer\FarmoraSetup.iss) passes this, because its bundled
+    copy is only as new as the wizard build.
+
+.NOTES
+    The setup wizard runs this script twice: once elevated with -MachinePart, then as the
+    user who started the wizard with -UserPart, which reads the admin results and writes
+    the summary the wizard shows.
+
 .EXAMPLE
     .\Setup-ClientPC.ps1
 .EXAMPLE
@@ -57,10 +67,18 @@ param(
     [switch]$SkipChrome,
     [switch]$SkipPwa,
     [switch]$SkipDrivers,
+    [switch]$SkipTime,
+    [switch]$SkipRegion,
+    [switch]$SkipTaskbar,
+    [switch]$PreferChromeDownload,
 
-    # Internal: the elevated half of the script.
+    # Internal: the elevated half of the script, and its result file.
     [switch]$MachinePart,
-    [string]$ResultFile
+    [string]$ResultFile,
+    # Internal (setup wizard): the per-user half, when the wizard already ran -MachinePart.
+    [switch]$UserPart,
+    [string]$AdminResultFile,
+    [string]$SummaryFile
 )
 
 $ErrorActionPreference = 'Stop'
@@ -137,6 +155,8 @@ function Save-Download {
 # Machine-wide steps (elevated)
 # ---------------------------------------------------------------------------
 function Invoke-MachineSteps {
+    if ($SkipTime) { Add-Skipped "Time zone and clock" "-SkipTime" }
+    else {
     Invoke-Step "Time zone $TimeZoneId" {
         Set-TimeZone -Id $TimeZoneId
         # Location-based automatic time zone would undo this, so turn it off.
@@ -155,7 +175,10 @@ function Invoke-MachineSteps {
         if ($LASTEXITCODE -ne 0) { "sync service on; resync failed now (no internet?), Windows retries later: $($out.Trim())" }
         else { "clock synced, now $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')" }
     }
+    }
 
+    if ($SkipTaskbar) { Add-Skipped "Turn off Cortana, hide taskbar search" "-SkipTaskbar" }
+    else {
     Invoke-Step "Turn off Cortana, hide taskbar search" {
         Set-RegValue 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\Windows Search' 'AllowCortana' 0
         # Windows 11: hide search on the taskbar by policy (0 = hidden) so updates cannot bring it back.
@@ -170,6 +193,7 @@ function Invoke-MachineSteps {
         foreach ($p in $prov) { Remove-AppxProvisionedPackage -Online -PackageName $p.PackageName | Out-Null }
         if ($removed.Count -gt 0 -or $prov.Count -gt 0) { "policies set, Cortana app removed" }
         else { "policies set (Cortana app not installed)" }
+    }
     }
 
     $driverDir = Join-Path $PSScriptRoot 'drivers'
@@ -255,11 +279,19 @@ function Invoke-MachineSteps {
 
             $is64 = [Environment]::Is64BitOperatingSystem
             $msiName = if ($is64) { 'googlechromestandaloneenterprise64.msi' } else { 'googlechromestandaloneenterprise.msi' }
+            $msiUrl = "https://dl.google.com/dl/chrome/install/$msiName"
             $msi = $ChromeMsi
             if (-not $msi) {
                 $local = Join-Path $PSScriptRoot $msiName
-                if (Test-Path $local) { $msi = $local }
-                else { $msi = Save-Download "https://dl.google.com/dl/chrome/install/$msiName" (Join-Path $env:TEMP $msiName) }
+                if ($PreferChromeDownload -or -not (Test-Path $local)) {
+                    try { $msi = Save-Download $msiUrl (Join-Path $env:TEMP $msiName) }
+                    catch {
+                        if (-not (Test-Path $local)) { throw }
+                        Write-Host "    Download failed ($($_.Exception.Message)); using the bundled MSI." -ForegroundColor Yellow
+                        $msi = $local
+                    }
+                }
+                else { $msi = $local }
             }
 
             # A running Chrome only switches to the new version after a restart; close it now.
@@ -322,7 +354,7 @@ if ($MachinePart) {
 # ---------------------------------------------------------------------------
 # Per-user part (run as the cashier)
 # ---------------------------------------------------------------------------
-if (Test-Admin) {
+if (-not $UserPart -and (Test-Admin)) {
     Write-Host ""
     Write-Host "This window is running as administrator." -ForegroundColor Yellow
     Write-Host "Close it and run Setup-ClientPC.cmd by double-clicking it, signed in as the cashier." -ForegroundColor Yellow
@@ -340,7 +372,25 @@ Write-Host "  Computer     : $env:COMPUTERNAME"
 Write-Host "  Farmora URL  : $AppUrl"
 if (-not $SkipChrome) { Write-Host "  Chrome will be closed while it updates." -ForegroundColor Yellow }
 
-# 1. Machine-wide steps in an elevated copy of this script.
+# 1. Machine-wide steps: already run by the setup wizard, or in an elevated copy of this script.
+function Add-AdminResults([string]$Path) {
+    if (Test-Path $Path) {
+        # Assign first: Windows PowerShell's ConvertFrom-Json emits a JSON array as ONE object,
+        # so @(... | ConvertFrom-Json) would wrap the whole list as a single result.
+        $adminResults = Get-Content $Path -Raw | ConvertFrom-Json
+        foreach ($r in $adminResults) { $script:Results.Add($r) }
+        Remove-Item $Path -ErrorAction SilentlyContinue
+        return $true
+    }
+    return $false
+}
+
+if ($UserPart) {
+    if ($AdminResultFile -and -not (Add-AdminResults $AdminResultFile)) {
+        $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'; Detail = 'the admin steps ended without results' })
+    }
+}
+else {
 Write-Host ""
 Write-Host "==> Admin steps (time zone, Cortana and search, printer drivers, Chrome, Chrome app). Approve the Windows prompt." -ForegroundColor Cyan
 $resultFile = Join-Path $env:TEMP ("farmora-setup-admin-{0}.json" -f [guid]::NewGuid())
@@ -350,31 +400,32 @@ if ($ChromeMsi)  { $argList += @('-ChromeMsi', "`"$((Resolve-Path $ChromeMsi).Pa
 if ($SkipChrome) { $argList += '-SkipChrome' }
 if ($SkipPwa)    { $argList += '-SkipPwa' }
 if ($SkipDrivers) { $argList += '-SkipDrivers' }
+if ($SkipTime)    { $argList += '-SkipTime' }
+if ($SkipTaskbar) { $argList += '-SkipTaskbar' }
 try {
     Start-Process powershell.exe -ArgumentList $argList -Verb RunAs -Wait
-    if (Test-Path $resultFile) {
-        # Assign first: Windows PowerShell's ConvertFrom-Json emits a JSON array as ONE object,
-        # so @(... | ConvertFrom-Json) would wrap the whole list as a single result.
-        $adminResults = Get-Content $resultFile -Raw | ConvertFrom-Json
-        foreach ($r in $adminResults) { $script:Results.Add($r) }
-        Remove-Item $resultFile -ErrorAction SilentlyContinue
-    }
-    else {
+    if (-not (Add-AdminResults $resultFile)) {
         $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'; Detail = 'the admin window ended without results' })
     }
 }
 catch {
     $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'; Detail = "not run: $($_.Exception.Message) (UAC prompt declined?)" })
 }
+}
 
 # 2. Region.
+if ($SkipRegion) { Add-Skipped "Region Indonesia, format id-ID" "-SkipRegion" }
+else {
 Invoke-Step "Region Indonesia, format id-ID" {
     Set-WinHomeLocation -GeoId $IndonesiaGeoId
     Set-Culture -CultureInfo 'id-ID'
     "home location $((Get-WinHomeLocation).HomeLocation), format $((Get-Culture).Name) (applies to newly started apps)"
 }
+}
 
 # 3. Taskbar: search box and Cortana button.
+if ($SkipTaskbar) { Add-Skipped "Hide taskbar search box and Cortana button" "-SkipTaskbar" }
+else {
 Invoke-Step "Hide taskbar search box and Cortana button" {
     Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Search' 'SearchboxTaskbarMode' 0
     Set-RegValue 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Advanced' 'ShowCortanaButton' 0
@@ -382,6 +433,7 @@ Invoke-Step "Hide taskbar search box and Cortana button" {
     Start-Sleep -Seconds 3
     if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer.exe }
     "Explorer restarted"
+}
 }
 
 # 4. Farmora Tray.
@@ -442,12 +494,19 @@ else {
 # ---------------------------------------------------------------------------
 # Summary
 # ---------------------------------------------------------------------------
+# Plain-text summary too, for the setup wizard's results page.
+$summary = New-Object System.Collections.Generic.List[string]
 Write-Host ""
 Write-Host "================ Summary ================" -ForegroundColor White
 foreach ($r in $script:Results) {
     $color = switch ($r.Status) { 'OK' { 'Green' } 'SKIPPED' { 'DarkGray' } default { 'Red' } }
-    Write-Host ("{0,-8} {1}" -f $r.Status, $r.Step) -ForegroundColor $color
-    if ($r.Detail) { Write-Host "         $($r.Detail)" -ForegroundColor DarkGray }
+    $line = "{0,-8} {1}" -f $r.Status, $r.Step
+    Write-Host $line -ForegroundColor $color
+    $summary.Add($line)
+    if ($r.Detail) {
+        Write-Host "         $($r.Detail)" -ForegroundColor DarkGray
+        $summary.Add("         $($r.Detail)")
+    }
 }
 
 if (Test-Path $trayConfig) {
@@ -458,14 +517,24 @@ if (Test-Path $trayConfig) {
             Write-Host ""
             Write-Host "Farmora Tray API key (copied to clipboard): $key" -ForegroundColor White
             Write-Host "Paste it into Farmora's printer settings on this PC."
+            $summary.Add("")
+            $summary.Add("Farmora Tray API key (copied to the clipboard): $key")
+            $summary.Add("Paste it into Farmora's printer settings on this PC.")
         }
     }
     catch { }
 }
 
 $failed = @($script:Results | Where-Object { $_.Status -eq 'FAILED' }).Count
+$rerun = if ($UserPart) { 'run the setup again' } else { 'run the script again' }
+if ($failed -gt 0) { $closing = "$failed step(s) failed. Fix them and $rerun; finished steps are skipped or redone safely." }
+else { $closing = "All done. Next: open Chrome once so it installs the Farmora app, then continue with printer setup." }
 Write-Host ""
-if ($failed -gt 0) { Write-Host "$failed step(s) failed. Fix them and run the script again; finished steps are skipped or redone safely." -ForegroundColor Red }
-else { Write-Host "All done. Next: open Chrome once so it installs the Farmora app, then continue with printer setup." -ForegroundColor Green }
+Write-Host $closing -ForegroundColor $(if ($failed -gt 0) { 'Red' } else { 'Green' })
 Write-Host "Log: $logFile"
+$summary.Add("")
+$summary.Add($closing)
+$summary.Add("Log: $logFile")
+if ($SummaryFile) { $summary | Set-Content -Path $SummaryFile -Encoding UTF8 }
 try { Stop-Transcript | Out-Null } catch { }
+if ($failed -gt 0) { exit 2 }

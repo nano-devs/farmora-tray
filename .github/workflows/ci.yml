@@ -29,7 +29,7 @@ jobs:
         run: dotnet test farmora-tray.slnx --configuration Release -p:SelfContained=false --no-build --logger "console;verbosity=normal"
 
   scripts:
-    name: PowerShell scripts parse
+    name: Setup script and wizard
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -46,3 +46,11 @@ jobs:
             else { Write-Host "OK $($_.Name)" }
           }
           if ($failed) { exit 1 }
+
+      # Compile the setup wizard with no payload (installers are bundled only by the Setup kit workflow).
+      - name: Compile setup wizard
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DKitVersion=0.0.0-ci installer\FarmoraSetup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
