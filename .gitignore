@@ -28,3 +28,7 @@ Desktop.ini
 ## Release builds
 publish/
 releases/
+
+## Setup wizard build
+installer/Output/
+installer/payload/

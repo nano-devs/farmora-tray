@@ -17,7 +17,7 @@ Farmora Tray is a small Windows program that runs in the background on each clie
 - [ ] This checklist (printed or on phone)
 - [ ] Sample test PDF (optional) and knowing which PC has which printers
 - [ ] **Adobe Acrobat Reader** offline installer (64-bit and 32-bit) on the USB stick, in case the PC has no PDF app or the shop internet is slow
-- [ ] The setup script `scripts/Setup-ClientPC.cmd` and `scripts/Setup-ClientPC.ps1` from this repo on the USB stick (section 2.A). For slow shop internet, put the Chrome Enterprise MSI (`googlechromestandaloneenterprise64.msi`, and `googlechromestandaloneenterprise.msi` for 32-bit PCs, from [chromeenterprise.google](https://chromeenterprise.google/download/)) and both Farmora Tray `Setup.exe` files in the same folder: the script uses them instead of downloading
+- [ ] `FarmoraSetup.exe` on the USB stick, from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest) (section 2.A). Or the setup folder with the script (2.B)
 
 ### Get the installers (before travel)
 
@@ -51,31 +51,78 @@ Typical printers per PC:
 
 Do this **once per client PC**.
 
-### 2.A Setup script (recommended)
+### 2.A Farmora Setup wizard (recommended)
 
-`scripts/Setup-ClientPC.ps1` does the Windows prep and the Farmora Tray install in one run:
+`FarmoraSetup.exe` is one file that sets up the whole PC. It holds the setup script (2.B), both Farmora Tray installers, the 64-bit Chrome Enterprise MSI and the printer drivers. A 32-bit PC downloads 32-bit Chrome during setup, so it needs internet.
+
+**Get it.** Each Farmora Tray release has `FarmoraSetup.exe` attached: download it from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest). For a fresh build with the newest Chrome or new drivers, without a new tray release: GitHub **Actions → Setup kit → Run workflow**. It replaces `FarmoraSetup.exe` on the [setup-kit-dev](https://github.com/nano-devs/farmora-tray/releases/tag/setup-kit-dev) pre-release, which pull requests that change the wizard or script also update. Its notes say which build it is. Prefer the release's exe for real installs.
+
+**Printer drivers.** Drivers committed under `installer/drivers/` in this repo are bundled in every build (layout in `installer/drivers/README.md`; check the vendor's license allows it). You can also put a `drivers\` folder next to `FarmoraSetup.exe` on the USB stick: it is added to the bundled drivers, so new drivers need no new build.
+
+**Run it:**
+
+1. Sign in as the **cashier** Windows account. Plug in the USB printers.
+2. Double-click `FarmoraSetup.exe` and approve the Windows admin prompt (enter admin credentials if the cashier is not an admin). SmartScreen may warn first: **More info → Run anyway** (the exe is not code-signed).
+3. Untick any step you do not want. Region, taskbar and Farmora Tray are set for the Windows user who started the setup, even when someone else typed the admin password.
+4. Check the Farmora URL and pick the time zone (WIB / WITA / WIT).
+5. Click **Install**. A printer driver installer may open (sometimes behind the wizard): finish it to continue. Chrome is closed while it updates.
+6. Read the **Results** page: one line per step, `OK`, `SKIPPED` or `FAILED` with a reason, and the Farmora Tray API key (also copied to the clipboard). Fix any `FAILED` step and run the setup again: running it twice is safe.
+7. Continue with step 6 under "How to run it" in 2.B (open Chrome once, sign out and back in), then the notes there.
+
+The wizard prefers to download the newest Chrome MSI and uses its bundled copy only when the PC is offline. Its unpacked files go to `%ProgramData%\FarmoraSetup` and are deleted at the end. `FarmoraSetup.exe /URL=https://farmora.customer.example` fills in another site's URL.
+
+The wizard is built from `installer/FarmoraSetup.iss` with Inno Setup by `.github/workflows/setup-kit.yml`.
+
+### 2.B Setup script folder
+
+The wizard runs `scripts/Setup-ClientPC.ps1`. You can also run the script directly from a folder, e.g. when you need to change something on site. It does the Windows prep and the Farmora Tray install in one run:
 
 | Step | Scope |
 |------|-------|
 | Time zone **UTC+8** (`Singapore Standard Time`, i.e. WITA), automatic time sync on, automatic time zone off | Machine (admin) |
 | Cortana turned off by policy; Cortana app removed where it is installed; taskbar search hidden by policy on Windows 11 | Machine (admin) |
+| Printer drivers from the `drivers\` folder: `.inf` drivers for this Windows (x64/x86) installed silently; otherwise the vendor installer is opened for you to click through | Machine (admin) |
 | Google Chrome installed or updated from the Chrome Enterprise MSI (Chrome is closed while it updates) | Machine (admin) |
 | Farmora web app (default `https://prima.harten.id`) installed as a Chrome app with a desktop icon, by Chrome policy | Machine (admin) |
-| Region **Indonesia**, regional format **Indonesian (id-ID)** | Cashier user |
+| Region **Indonesia**, regional format **Indonesian (id-ID)**, short date pinned to `dd/MM/yyyy` | Cashier user |
 | Taskbar search box and Cortana button hidden | Cashier user |
 | Farmora Tray installed with the matching `Setup.exe` (x64/x86), skipped if already installed; prints the API key and copies it to the clipboard | Cashier user |
 
-It does not touch taskbar pins, printers or the PDF app: do 2.0 and sections 4–5 by hand.
+It does not touch taskbar pins and does not add the printers themselves: do sections 4–5 by hand.
+
+**Setup folder.** Put everything in one folder (e.g. on the USB stick) with these exact file names. The script uses the installers it finds there and downloads only what is missing:
+
+```text
+FarmoraSetup\
+  Setup-ClientPC.cmd
+  Setup-ClientPC.ps1
+  googlechromestandaloneenterprise64.msi    64-bit PCs
+  googlechromestandaloneenterprise.msi      32-bit PCs (only if you have any)
+  FarmoraTrayApp-win-x64-Setup.exe
+  FarmoraTrayApp-win-x86-Setup.exe
+  drivers\
+    LX-310_Drv_Ver1_1497909\                Epson LX-310 driver, unzipped
+    LQ-310_Drv_Ver1_1509704\                Epson LQ-310 driver, unzipped
+    POS80-Setup.exe                         a vendor installer, if a driver comes only as one
+```
+
+- Chrome MSI: [chromeenterprise.google/download](https://chromeenterprise.google/download/). Download it again before each trip: an MSI older than the PC's Chrome may fail.
+- Farmora Tray: both `Setup.exe` files from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest). An older copy is fine; the tray updates itself.
+- Printer drivers: one folder (or installer file) per driver directly under `drivers\`. Put every model the shops use there; installing a driver for a printer the PC does not have does no harm.
+  - A folder with `.inf` files (an unzipped driver package, like the Epson LX-310 / LQ-310 downloads) is installed silently. The script picks the `.inf` files for this Windows (64- or 32-bit) by itself, so keep the package as it came. A plugged-in USB printer gets the driver right away; one plugged in later picks it up by itself.
+  - A folder with no usable `.inf` runs its `Setup.exe` (the 64-bit one on 64-bit Windows) instead. A vendor `.exe` / `.msi` placed directly in `drivers\` is opened too. These have no standard silent mode, so the script waits while you click through them. Some want the printer plugged in first.
+  - If the Epson download is a self-extracting `.exe`, run it once on your own PC, let it unzip, and copy the unzipped folder into `drivers\`.
+- If the folder came from a downloaded zip, right-click the zip → **Properties** → **Unblock** before unzipping, or Windows warns about the `.cmd`.
 
 How to run it:
 
-1. Copy `Setup-ClientPC.cmd` and `Setup-ClientPC.ps1` into one folder on the PC or the USB stick (plus the offline installers, if you brought them).
+1. Plug in the USB stick with the setup folder (or copy the folder to the PC). Plug in USB printers.
 2. Sign in as the **cashier** Windows account.
 3. Double-click `Setup-ClientPC.cmd`. Do **not** use **Run as administrator**: region, taskbar and Farmora Tray are per-user and must be set as the cashier. The script refuses to run elevated.
 4. Approve the Windows admin prompt (enter admin credentials if the cashier is not an admin). The admin steps run in a second window that closes when it is done.
 5. Read the summary at the end. Each step shows `OK`, `SKIPPED` or `FAILED` with a reason. A failed step does not stop the others. Fix the cause and run the script again: running it twice is safe.
 6. Open Chrome once and wait up to a minute: Chrome installs the Farmora app and puts a **Farmora** icon on the desktop. Check `chrome://policy` lists `WebAppInstallForceList` with no error, and `chrome://apps` shows the app.
-7. Sign out and back in (or restart) so every app picks up the Indonesian regional format.
+7. Sign out and back in (or restart) so every app picks up the new regional format.
 
 Options (add them after `Setup-ClientPC.cmd`, or run the `.ps1` in PowerShell):
 
@@ -83,7 +130,7 @@ Options (add them after `Setup-ClientPC.cmd`, or run the `.ps1` in PowerShell):
 |--------|-----|
 | `-AppUrl https://farmora.customer.example` | Another site's Farmora URL |
 | `-TimeZoneId "SE Asia Standard Time"` | WIB (UTC+7). `"Tokyo Standard Time"` for WIT (UTC+9) |
-| `-SkipChrome`, `-SkipPwa`, `-SkipTray` | Leave out that step |
+| `-SkipTime`, `-SkipDrivers`, `-SkipChrome`, `-SkipPwa`, `-SkipRegion`, `-SkipTaskbar`, `-SkipTray` | Leave out that step |
 | `-TraySetup <path>`, `-ChromeMsi <path>` | Use these installers instead of looking next to the script or downloading |
 
 A log is saved to `%TEMP%\farmora-setup-<date>.log` (shown at the end).
@@ -92,10 +139,10 @@ Notes:
 
 - The Chrome app comes from a policy, so Chrome shows **Managed by your organization** and staff cannot uninstall the app. Remove the value under `HKLM\SOFTWARE\Policies\Google\Chrome\WebAppInstallForceList` to undo it.
 - The app runs in the same Chrome profile as the browser, so the Farmora Tray API key saved in Farmora (5.1) is shared. Its desktop icon replaces the manual icon in 5.3.
-- The Indonesian format uses a comma as the decimal separator and `dd/MM/yyyy` dates in Windows apps.
+- The Indonesian format shows dates as `dd/MM/yyyy` with Indonesian month and day names, and uses a comma as the decimal separator and a dot for thousands in Windows apps (e.g. Excel).
 - With the script done, continue with 2.0 (PDF app, if needed), then 2.2 step 5 onward (keep the API key), then sections 4–6. Sections 2.1 and 3 are already done.
 
-Without the script, follow 2.0–2.3 below by hand.
+Without the wizard or the script, follow 2.0–2.3 below by hand.
 
 ### 2.0 Install a PDF app that can print silently
 
@@ -269,7 +316,7 @@ Invoke-RestMethod http://127.0.0.1:9123/config -Headers $headers
 
 Give the cashier one icon on the desktop that opens Farmora, so they never type the URL or open the wrong browser.
 
-If you ran the setup script (2.A), Chrome already installed Farmora as an app with a desktop icon. Skip to the check at the end of this section.
+If you ran the setup wizard or script (2.A / 2.B), Chrome already installed Farmora as an app with a desktop icon. Skip to the check at the end of this section.
 
 The shortcut must open the **same browser and profile** where you saved the API key in 5.1. The API key lives in that browser profile's local storage. A plain website shortcut (`.url`) opens the *default* browser, which may be a different browser or profile. If it is, Farmora shows the tray as not configured.
 

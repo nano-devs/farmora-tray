@@ -1,0 +1,142 @@
+name: Setup kit
+
+# Builds FarmoraSetup.exe (installer/FarmoraSetup.iss): the client PC setup wizard with the
+# setup script, the Farmora Tray Setup.exe files of a release, the newest 64-bit Chrome
+# Enterprise MSI and the printer drivers in installer/drivers bundled in.
+#   - Release workflow: runs after each release and attaches FarmoraSetup.exe to it.
+#   - Actions -> Setup kit -> Run workflow: builds it as a workflow artifact, e.g. after
+#     adding drivers or to pick up a newer Chrome, without a new tray release.
+#   - Pull requests that change the wizard, the script or the drivers: a test build with the
+#     latest tray release inside.
+# Builds that are not for a release replace FarmoraSetup.exe on the setup-kit-dev pre-release,
+# which downloads much faster than a workflow artifact. Installed trays ignore pre-releases.
+
+on:
+  pull_request:
+    paths:
+      - installer/**
+      - scripts/**
+      - .github/workflows/setup-kit.yml
+  workflow_dispatch:
+    inputs:
+      tray_tag:
+        description: "Farmora Tray release to bundle, e.g. v0.3.0. Empty: the latest release."
+        required: false
+        type: string
+  workflow_call:
+    inputs:
+      tray_tag:
+        required: true
+        type: string
+      upload:
+        description: "Attach FarmoraSetup.exe to the tray_tag release."
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download installers
+        id: payload
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TRAY_TAG: ${{ inputs.tray_tag }}
+          RUN_NUMBER: ${{ github.run_number }}
+          IS_RELEASE: ${{ inputs.upload }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $ProgressPreference = 'SilentlyContinue'
+          $payload = 'installer/payload'
+          New-Item -ItemType Directory $payload -Force | Out-Null
+
+          $tag = $env:TRAY_TAG
+          if (-not $tag) { $tag = gh api "repos/$env:GITHUB_REPOSITORY/releases/latest" --jq .tag_name }
+          foreach ($rid in 'win-x64', 'win-x86') {
+            gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "FarmoraTrayApp-$rid-Setup.exe" --dir $payload --clobber
+            if ($LASTEXITCODE -ne 0) { throw "FarmoraTrayApp-$rid-Setup.exe not found in release $tag" }
+          }
+          # 64-bit Chrome only: the 32-bit MSI would add ~150 MB for PCs the shops do not have.
+          # On a 32-bit PC the setup script downloads the 32-bit MSI instead.
+          $msi = 'googlechromestandaloneenterprise64.msi'
+          Invoke-WebRequest "https://dl.google.com/dl/chrome/install/$msi" -OutFile "$payload/$msi"
+          Get-ChildItem $payload | ForEach-Object { "{0,-45} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB) }
+
+          $version = $tag.TrimStart('v')
+          if ($env:IS_RELEASE -ne 'true') { $version = "$version-build.$env:RUN_NUMBER" }
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y --no-progress }
+
+      - name: Build FarmoraSetup.exe
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.payload.outputs.version }}
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DKitVersion=$env:VERSION" installer\FarmoraSetup.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FarmoraSetup-${{ steps.payload.outputs.version }}
+          path: installer/Output/FarmoraSetup.exe
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish to the setup-kit-dev pre-release
+        if: ${{ !inputs.upload }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.payload.outputs.version }}
+          TRAY_TAG: ${{ steps.payload.outputs.tag }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_SHA: ${{ github.event.pull_request.head.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'setup-kit-dev'
+          $source = if ($env:PR_NUMBER) { "pull request #$env:PR_NUMBER ($env:PR_SHA)" } else { "$env:GITHUB_REF_NAME ($env:GITHUB_SHA)" }
+          $notes = @"
+          Test build of FarmoraSetup.exe, replaced by every Setup kit run that is not for a release.
+          Use the FarmoraSetup.exe of the latest release for real installs.
+
+          - Build: $env:VERSION
+          - Farmora Tray inside: $env:TRAY_TAG
+          - Built from: $source
+          - Built at: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC
+          - Run: $env:RUN_URL
+          "@
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            # Tag on the default branch; never marked latest, so releases/latest and trays skip it.
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --prerelease --latest=false `
+              --target $env:DEFAULT_BRANCH --title 'Farmora Setup (test build)' --notes $notes
+          }
+          else {
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --prerelease --latest=false --notes $notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag installer/Output/FarmoraSetup.exe --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Download: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$tag/FarmoraSetup.exe" >> $env:GITHUB_STEP_SUMMARY
+
+      - name: Attach to release
+        if: ${{ inputs.upload }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.payload.outputs.tag }}
+        run: gh release upload $env:TAG installer/Output/FarmoraSetup.exe --repo $env:GITHUB_REPOSITORY --clobber

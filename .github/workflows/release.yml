@@ -35,6 +35,8 @@ env:
 jobs:
   release:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.version.outputs.tag }}
     steps:
       - uses: actions/checkout@v4
 
@@ -103,3 +105,13 @@ jobs:
             vpk upload github --repoUrl "$REPO_URL" --token "$GH_TOKEN" --channel "$rid" -o releases \
               --tag "$TAG" --targetCommitish "$GITHUB_SHA" --releaseName "Farmora Tray $VERSION" --publish --merge
           done
+
+  # FarmoraSetup.exe (client PC setup wizard) with this release's tray installers, attached to the release.
+  setup-kit:
+    needs: release
+    uses: ./.github/workflows/setup-kit.yml
+    with:
+      tray_tag: ${{ needs.release.outputs.tag }}
+      upload: true
+    permissions:
+      contents: write
