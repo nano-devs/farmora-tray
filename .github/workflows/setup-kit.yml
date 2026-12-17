@@ -6,8 +6,15 @@ name: Setup kit
 #   - Release workflow: runs after each release and attaches FarmoraSetup.exe to it.
 #   - Actions -> Setup kit -> Run workflow: builds it as a workflow artifact, e.g. after
 #     adding drivers or to pick up a newer Chrome, without a new tray release.
+#   - Pull requests that change the wizard, the script or the drivers: a test build as a
+#     workflow artifact, with the latest tray release inside.
 
 on:
+  pull_request:
+    paths:
+      - installer/**
+      - scripts/**
+      - .github/workflows/setup-kit.yml
   workflow_dispatch:
     inputs:
       tray_tag:
