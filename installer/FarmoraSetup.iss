@@ -1,7 +1,7 @@
 ; Farmora Setup: one wizard that prepares a Farmora client PC.
 ;
 ; It bundles scripts\Setup-ClientPC.ps1 with the installers next to this file in payload\
-; (Chrome Enterprise MSIs, Farmora Tray Setup.exe files; filled by the Setup kit workflow)
+; (64-bit Chrome Enterprise MSI, Farmora Tray Setup.exe files; filled by the Setup kit workflow)
 ; and the printer drivers in drivers\. On the PC it unpacks them to
 ; %ProgramData%\FarmoraSetup, runs the script once elevated for the machine-wide steps and
 ; once as the user who started the wizard for the per-user steps, shows the results and

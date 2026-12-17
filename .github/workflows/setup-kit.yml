@@ -1,8 +1,8 @@
 name: Setup kit
 
 # Builds FarmoraSetup.exe (installer/FarmoraSetup.iss): the client PC setup wizard with the
-# setup script, the Farmora Tray Setup.exe files of a release, the newest Chrome Enterprise
-# MSIs and the printer drivers in installer/drivers bundled in.
+# setup script, the Farmora Tray Setup.exe files of a release, the newest 64-bit Chrome
+# Enterprise MSI and the printer drivers in installer/drivers bundled in.
 #   - Release workflow: runs after each release and attaches FarmoraSetup.exe to it.
 #   - Actions -> Setup kit -> Run workflow: builds it as a workflow artifact, e.g. after
 #     adding drivers or to pick up a newer Chrome, without a new tray release.
@@ -61,9 +61,10 @@ jobs:
             gh release download $tag --repo $env:GITHUB_REPOSITORY --pattern "FarmoraTrayApp-$rid-Setup.exe" --dir $payload --clobber
             if ($LASTEXITCODE -ne 0) { throw "FarmoraTrayApp-$rid-Setup.exe not found in release $tag" }
           }
-          foreach ($msi in 'googlechromestandaloneenterprise64.msi', 'googlechromestandaloneenterprise.msi') {
-            Invoke-WebRequest "https://dl.google.com/dl/chrome/install/$msi" -OutFile "$payload/$msi"
-          }
+          # 64-bit Chrome only: the 32-bit MSI would add ~150 MB for PCs the shops do not have.
+          # On a 32-bit PC the setup script downloads the 32-bit MSI instead.
+          $msi = 'googlechromestandaloneenterprise64.msi'
+          Invoke-WebRequest "https://dl.google.com/dl/chrome/install/$msi" -OutFile "$payload/$msi"
           Get-ChildItem $payload | ForEach-Object { "{0,-45} {1,8:N1} MB" -f $_.Name, ($_.Length / 1MB) }
 
           $version = $tag.TrimStart('v')
