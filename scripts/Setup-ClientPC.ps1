@@ -12,6 +12,8 @@
         automatic time zone off
       - Cortana turned off by policy, Cortana app removed (Windows 10 / early 11)
       - Taskbar search hidden by policy (Windows 11), so updates do not bring it back
+      - Printer drivers from the drivers\ folder next to this script: .inf drivers added
+        silently to the Windows driver store, vendor .exe/.msi installers opened one by one
       - Google Chrome installed or updated from the Chrome Enterprise MSI
       - Farmora web app installed as a Chrome app (PWA) by Chrome policy
         WebAppInstallForceList, with a desktop shortcut
@@ -53,6 +55,7 @@ param(
     [switch]$SkipTray,
     [switch]$SkipChrome,
     [switch]$SkipPwa,
+    [switch]$SkipDrivers,
 
     # Internal: the elevated half of the script.
     [switch]$MachinePart,
@@ -168,6 +171,46 @@ function Invoke-MachineSteps {
         else { "policies set (Cortana app not installed)" }
     }
 
+    $driverDir = Join-Path $PSScriptRoot 'drivers'
+    if ($SkipDrivers) { Add-Skipped "Printer drivers" "-SkipDrivers" }
+    elseif (-not (Test-Path $driverDir)) { Add-Skipped "Printer drivers" "no drivers folder next to the script" }
+    else {
+        $infs = @(Get-ChildItem $driverDir -Recurse -File -Filter *.inf)
+        if ($infs.Count -gt 0) {
+            Invoke-Step "Printer drivers (.inf)" {
+                # Adds the drivers to the Windows driver store. A USB printer picks its driver up
+                # when plugged in; a network printer is then added in Settings with this driver.
+                $ErrorActionPreference = 'Continue'
+                $out = & pnputil.exe /add-driver (Join-Path $driverDir '*.inf') /subdirs /install 2>&1 | Out-String
+                $code = $LASTEXITCODE
+                $summary = ($out -split "`r?`n" | Where-Object { $_ -match 'Total|Added|Failed|fail' } | ForEach-Object { $_.Trim() }) -join '; '
+                # 259: nothing new to add (already in the store). 3010: added, restart needed.
+                if (@(0, 259, 3010) -notcontains $code) { throw "pnputil exit code $code. $summary" }
+                if ($code -eq 3010) { $summary = "$summary; restart Windows to finish" }
+                "$($infs.Count) .inf file(s). $summary"
+            }
+        }
+
+        $installers = @(Get-ChildItem $driverDir -Recurse -File | Where-Object { @('.exe', '.msi') -contains $_.Extension.ToLowerInvariant() } | Sort-Object FullName)
+        foreach ($f in $installers) {
+            $rel = $f.FullName.Substring($driverDir.Length).TrimStart('\')
+            Invoke-Step "Printer driver installer $rel" {
+                # Vendor installers have no common silent switch: open each one and wait for it.
+                Write-Host "    Opening $rel. Finish the installer window to continue." -ForegroundColor Yellow
+                if ($f.Extension -ieq '.msi') {
+                    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$($f.FullName)`"") -Wait -PassThru
+                }
+                else {
+                    $p = Start-Process $f.FullName -WorkingDirectory $f.DirectoryName -Wait -PassThru
+                }
+                if (@(0, 1641, 3010) -notcontains $p.ExitCode) { throw "installer exit code $($p.ExitCode) (cancelled or failed?)" }
+                "installer finished"
+            }
+        }
+
+        if ($infs.Count -eq 0 -and $installers.Count -eq 0) { Add-Skipped "Printer drivers" "drivers folder has no .inf, .exe or .msi files" }
+    }
+
     if ($SkipChrome) { Add-Skipped "Install / update Google Chrome" "-SkipChrome" }
     else {
         Invoke-Step "Install / update Google Chrome" {
@@ -264,13 +307,14 @@ if (-not $SkipChrome) { Write-Host "  Chrome will be closed while it updates." -
 
 # 1. Machine-wide steps in an elevated copy of this script.
 Write-Host ""
-Write-Host "==> Admin steps (time zone, Cortana and search, Chrome, Chrome app). Approve the Windows prompt." -ForegroundColor Cyan
+Write-Host "==> Admin steps (time zone, Cortana and search, printer drivers, Chrome, Chrome app). Approve the Windows prompt." -ForegroundColor Cyan
 $resultFile = Join-Path $env:TEMP ("farmora-setup-admin-{0}.json" -f [guid]::NewGuid())
 $argList = @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', "`"$PSCommandPath`"", '-MachinePart',
              '-ResultFile', "`"$resultFile`"", '-AppUrl', "`"$AppUrl`"", '-TimeZoneId', "`"$TimeZoneId`"")
 if ($ChromeMsi)  { $argList += @('-ChromeMsi', "`"$((Resolve-Path $ChromeMsi).Path)`"") }
 if ($SkipChrome) { $argList += '-SkipChrome' }
 if ($SkipPwa)    { $argList += '-SkipPwa' }
+if ($SkipDrivers) { $argList += '-SkipDrivers' }
 try {
     Start-Process powershell.exe -ArgumentList $argList -Verb RunAs -Wait
     if (Test-Path $resultFile) {
