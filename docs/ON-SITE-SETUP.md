@@ -59,7 +59,7 @@ Do this **once per client PC**.
 |------|-------|
 | Time zone **UTC+8** (`Singapore Standard Time`, i.e. WITA), automatic time sync on, automatic time zone off | Machine (admin) |
 | Cortana turned off by policy; Cortana app removed where it is installed; taskbar search hidden by policy on Windows 11 | Machine (admin) |
-| Printer drivers from the `drivers\` folder: `.inf` drivers added silently, vendor `.exe` / `.msi` installers opened one by one for you to click through | Machine (admin) |
+| Printer drivers from the `drivers\` folder: `.inf` drivers for this Windows (x64/x86) installed silently; otherwise the vendor installer is opened for you to click through | Machine (admin) |
 | Google Chrome installed or updated from the Chrome Enterprise MSI (Chrome is closed while it updates) | Machine (admin) |
 | Farmora web app (default `https://prima.harten.id`) installed as a Chrome app with a desktop icon, by Chrome policy | Machine (admin) |
 | Region **Indonesia**, regional format **Indonesian (id-ID)** | Cashier user |
@@ -79,13 +79,17 @@ FarmoraSetup\
   FarmoraTrayApp-win-x64-Setup.exe
   FarmoraTrayApp-win-x86-Setup.exe
   drivers\
-    epson-lx310\                            unzipped driver with its .inf files, and/or
-    POS80-Setup.exe                         a vendor installer
+    LX-310_Drv_Ver1_1497909\                Epson LX-310 driver, unzipped
+    LQ-310_Drv_Ver1_1509704\                Epson LQ-310 driver, unzipped
+    POS80-Setup.exe                         a vendor installer, if a driver comes only as one
 ```
 
 - Chrome MSI: [chromeenterprise.google/download](https://chromeenterprise.google/download/). Download it again before each trip: an MSI older than the PC's Chrome may fail.
 - Farmora Tray: both `Setup.exe` files from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest). An older copy is fine; the tray updates itself.
-- Printer drivers: unzip driver packages so the `.inf` files are on disk; the script adds every `.inf` under `drivers\` to the Windows driver store, and a USB printer picks its driver up when plugged in. Keep only drivers that match the PC (x64 / x86), or the step reports a failure for the others. A vendor `.exe` / `.msi` has no standard silent mode, so the script opens it and waits until you finish it. Some vendor installers want the printer plugged in first.
+- Printer drivers: one folder (or installer file) per driver directly under `drivers\`. Put every model the shops use there; installing a driver for a printer the PC does not have does no harm.
+  - A folder with `.inf` files (an unzipped driver package, like the Epson LX-310 / LQ-310 downloads) is installed silently. The script picks the `.inf` files for this Windows (64- or 32-bit) by itself, so keep the package as it came. A plugged-in USB printer gets the driver right away; one plugged in later picks it up by itself.
+  - A folder with no usable `.inf` runs its `Setup.exe` (the 64-bit one on 64-bit Windows) instead. A vendor `.exe` / `.msi` placed directly in `drivers\` is opened too. These have no standard silent mode, so the script waits while you click through them. Some want the printer plugged in first.
+  - If the Epson download is a self-extracting `.exe`, run it once on your own PC, let it unzip, and copy the unzipped folder into `drivers\`.
 - If the folder came from a downloaded zip, right-click the zip → **Properties** → **Unblock** before unzipping, or Windows warns about the `.cmd`.
 
 How to run it:

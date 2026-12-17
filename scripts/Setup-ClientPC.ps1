@@ -12,8 +12,9 @@
         automatic time zone off
       - Cortana turned off by policy, Cortana app removed (Windows 10 / early 11)
       - Taskbar search hidden by policy (Windows 11), so updates do not bring it back
-      - Printer drivers from the drivers\ folder next to this script: .inf drivers added
-        silently to the Windows driver store, vendor .exe/.msi installers opened one by one
+      - Printer drivers from the drivers\ folder next to this script, one folder or installer
+        per driver: .inf drivers for this Windows (x64/x86) installed silently; a folder
+        without one, or a vendor .exe/.msi, opened for you to click through
       - Google Chrome installed or updated from the Chrome Enterprise MSI
       - Farmora web app installed as a Chrome app (PWA) by Chrome policy
         WebAppInstallForceList, with a desktop shortcut
@@ -175,40 +176,74 @@ function Invoke-MachineSteps {
     if ($SkipDrivers) { Add-Skipped "Printer drivers" "-SkipDrivers" }
     elseif (-not (Test-Path $driverDir)) { Add-Skipped "Printer drivers" "no drivers folder next to the script" }
     else {
-        $infs = @(Get-ChildItem $driverDir -Recurse -File -Filter *.inf)
-        if ($infs.Count -gt 0) {
-            Invoke-Step "Printer drivers (.inf)" {
-                # Adds the drivers to the Windows driver store. A USB printer picks its driver up
-                # when plugged in; a network printer is then added in Settings with this driver.
-                $ErrorActionPreference = 'Continue'
-                $out = & pnputil.exe /add-driver (Join-Path $driverDir '*.inf') /subdirs /install 2>&1 | Out-String
-                $code = $LASTEXITCODE
-                $summary = ($out -split "`r?`n" | Where-Object { $_ -match 'Total|Added|Failed|fail' } | ForEach-Object { $_.Trim() }) -join '; '
-                # 259: nothing new to add (already in the store). 3010: added, restart needed.
-                if (@(0, 259, 3010) -notcontains $code) { throw "pnputil exit code $code. $summary" }
-                if ($code -eq 3010) { $summary = "$summary; restart Windows to finish" }
-                "$($infs.Count) .inf file(s). $summary"
-            }
-        }
+        $osArch = Get-OsArch
+        $items = @(Get-ChildItem $driverDir | Sort-Object Name)
+        if ($items.Count -eq 0) { Add-Skipped "Printer drivers" "drivers folder is empty" }
 
-        $installers = @(Get-ChildItem $driverDir -Recurse -File | Where-Object { @('.exe', '.msi') -contains $_.Extension.ToLowerInvariant() } | Sort-Object FullName)
-        foreach ($f in $installers) {
-            $rel = $f.FullName.Substring($driverDir.Length).TrimStart('\')
-            Invoke-Step "Printer driver installer $rel" {
-                # Vendor installers have no common silent switch: open each one and wait for it.
+        # Each entry in drivers\ is one driver: a folder (unzipped package) or a vendor installer file.
+        foreach ($item in $items) {
+            if ($item.PSIsContainer) {
+                $allInfs = @(Get-ChildItem $item.FullName -Recurse -File -Filter *.inf)
+                # Driver packages often carry 32- and 64-bit drivers side by side. Keep the .inf files
+                # this Windows can use: their model sections are decorated NTamd64 (64-bit) or
+                # NTx86 / undecorated (32-bit).
+                $infs = @($allInfs | Where-Object {
+                    $text = Get-Content $_.FullName -Raw -ErrorAction SilentlyContinue
+                    if ($osArch -eq 'x64') { $text -match '(?i)NTamd64' }
+                    else { ($text -match '(?i)NTx86') -or ($text -notmatch '(?i)NT(amd64|arm64|ia64)') }
+                })
+                if ($infs.Count -gt 0) {
+                    Invoke-Step "Printer driver $($item.Name)" {
+                        # Adds the driver to the Windows driver store and installs it on a plugged-in
+                        # printer. A printer plugged in later picks it up by itself.
+                        $ErrorActionPreference = 'Continue'
+                        $added = @()
+                        foreach ($inf in $infs) {
+                            $out = & pnputil.exe /add-driver $inf.FullName /install 2>&1 | Out-String
+                            $code = $LASTEXITCODE
+                            # 259: already in the store, nothing new. 3010: added, restart needed.
+                            if (@(0, 259, 3010) -notcontains $code) {
+                                $why = ($out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -Last 2) -join ' '
+                                throw "pnputil failed on $($inf.Name) (exit code $code): $why"
+                            }
+                            $state = switch ($code) { 259 { 'already installed' } 3010 { 'added, restart needed' } default { 'added' } }
+                            $added += "$($inf.Name) $state"
+                        }
+                        "$osArch driver: $($added -join ', ')"
+                    }
+                    continue
+                }
+
+                # No usable .inf: fall back to the package's own installer.
+                $exes = @(Get-ChildItem $item.FullName -Recurse -File | Where-Object { @('.exe', '.msi') -contains $_.Extension.ToLowerInvariant() })
+                $setups = @($exes | Where-Object { $_.BaseName -match '(?i)^setup' })
+                if ($osArch -eq 'x64' -and @($setups | Where-Object { $_.BaseName -match '64' }).Count -gt 0) { $setups = @($setups | Where-Object { $_.BaseName -match '64' }) }
+                if ($osArch -eq 'x86') { $setups = @($setups | Where-Object { $_.BaseName -notmatch '64' }) }
+                if ($setups.Count -eq 1) { $installer = $setups[0] }
+                elseif ($exes.Count -eq 1) { $installer = $exes[0] }
+                else {
+                    $why = if ($allInfs.Count -gt 0) { "its .inf files are not for $osArch Windows" } elseif ($exes.Count -eq 0) { "no .inf, .exe or .msi inside" } else { "several installers inside, run the right one by hand" }
+                    $script:Results.Add([pscustomobject]@{ Step = "Printer driver $($item.Name)"; Status = 'FAILED'; Detail = $why })
+                    continue
+                }
+            }
+            elseif (@('.exe', '.msi') -contains $item.Extension.ToLowerInvariant()) { $installer = $item }
+            else { continue }
+
+            Invoke-Step "Printer driver $($item.Name)" {
+                # Vendor installers have no common silent switch: open it and wait for it.
+                $rel = $installer.FullName.Substring($driverDir.Length).TrimStart('\')
                 Write-Host "    Opening $rel. Finish the installer window to continue." -ForegroundColor Yellow
-                if ($f.Extension -ieq '.msi') {
-                    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$($f.FullName)`"") -Wait -PassThru
+                if ($installer.Extension -ieq '.msi') {
+                    $p = Start-Process msiexec.exe -ArgumentList @('/i', "`"$($installer.FullName)`"") -Wait -PassThru
                 }
                 else {
-                    $p = Start-Process $f.FullName -WorkingDirectory $f.DirectoryName -Wait -PassThru
+                    $p = Start-Process $installer.FullName -WorkingDirectory $installer.DirectoryName -Wait -PassThru
                 }
                 if (@(0, 1641, 3010) -notcontains $p.ExitCode) { throw "installer exit code $($p.ExitCode) (cancelled or failed?)" }
-                "installer finished"
+                "installer $rel finished"
             }
         }
-
-        if ($infs.Count -eq 0 -and $installers.Count -eq 0) { Add-Skipped "Printer drivers" "drivers folder has no .inf, .exe or .msi files" }
     }
 
     if ($SkipChrome) { Add-Skipped "Install / update Google Chrome" "-SkipChrome" }
