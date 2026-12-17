@@ -55,7 +55,7 @@ Do this **once per client PC**.
 
 `FarmoraSetup.exe` is one file that sets up the whole PC. It holds the setup script (2.B), both Farmora Tray installers, the 64-bit Chrome Enterprise MSI and the printer drivers. A 32-bit PC downloads 32-bit Chrome during setup, so it needs internet.
 
-**Get it.** Each Farmora Tray release has `FarmoraSetup.exe` attached: download it from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest). For a fresh build with the newest Chrome or new drivers, without a new tray release: GitHub **Actions → Setup kit → Run workflow**, then download `FarmoraSetup-<version>` from the run's **Artifacts** (a zip with the exe inside).
+**Get it.** Each Farmora Tray release has `FarmoraSetup.exe` attached: download it from the [latest release](https://github.com/nano-devs/farmora-tray/releases/latest). For a fresh build with the newest Chrome or new drivers, without a new tray release: GitHub **Actions → Setup kit → Run workflow**. It replaces `FarmoraSetup.exe` on the [setup-kit-dev](https://github.com/nano-devs/farmora-tray/releases/tag/setup-kit-dev) pre-release, which pull requests that change the wizard or script also update. Its notes say which build it is. Prefer the release's exe for real installs.
 
 **Printer drivers.** Drivers committed under `installer/drivers/` in this repo are bundled in every build (layout in `installer/drivers/README.md`; check the vendor's license allows it). You can also put a `drivers\` folder next to `FarmoraSetup.exe` on the USB stick: it is added to the bundled drivers, so new drivers need no new build.
 

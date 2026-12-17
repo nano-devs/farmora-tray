@@ -6,8 +6,10 @@ name: Setup kit
 #   - Release workflow: runs after each release and attaches FarmoraSetup.exe to it.
 #   - Actions -> Setup kit -> Run workflow: builds it as a workflow artifact, e.g. after
 #     adding drivers or to pick up a newer Chrome, without a new tray release.
-#   - Pull requests that change the wizard, the script or the drivers: a test build as a
-#     workflow artifact, with the latest tray release inside.
+#   - Pull requests that change the wizard, the script or the drivers: a test build with the
+#     latest tray release inside.
+# Builds that are not for a release replace FarmoraSetup.exe on the setup-kit-dev pre-release,
+# which downloads much faster than a workflow artifact. Installed trays ignore pre-releases.
 
 on:
   pull_request:
@@ -90,6 +92,44 @@ jobs:
           name: FarmoraSetup-${{ steps.payload.outputs.version }}
           path: installer/Output/FarmoraSetup.exe
           if-no-files-found: error
+          retention-days: 7
+
+      - name: Publish to the setup-kit-dev pre-release
+        if: ${{ !inputs.upload }}
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION: ${{ steps.payload.outputs.version }}
+          TRAY_TAG: ${{ steps.payload.outputs.tag }}
+          SOURCE: ${{ github.event_name == 'pull_request' && format('pull request #{0} ({1})', github.event.pull_request.number, github.event.pull_request.head.sha) || format('{0} ({1})', github.ref_name, github.sha) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $tag = 'setup-kit-dev'
+          $notes = @"
+          Test build of FarmoraSetup.exe, replaced by every Setup kit run that is not for a release.
+          Use the FarmoraSetup.exe of the latest release for real installs.
+
+          - Build: $env:VERSION
+          - Farmora Tray inside: $env:TRAY_TAG
+          - Built from: $env:SOURCE
+          - Built at: $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm')) UTC
+          - Run: $env:RUN_URL
+          "@
+          gh release view $tag --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            # Tag on the default branch; never marked latest, so releases/latest and trays skip it.
+            gh release create $tag --repo $env:GITHUB_REPOSITORY --prerelease --latest=false `
+              --target $env:DEFAULT_BRANCH --title 'Farmora Setup (test build)' --notes $notes
+          }
+          else {
+            gh release edit $tag --repo $env:GITHUB_REPOSITORY --prerelease --latest=false --notes $notes
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          gh release upload $tag installer/Output/FarmoraSetup.exe --repo $env:GITHUB_REPOSITORY --clobber
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          "Download: $env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/$tag/FarmoraSetup.exe" >> $env:GITHUB_STEP_SUMMARY
 
       - name: Attach to release
         if: ${{ inputs.upload }}
