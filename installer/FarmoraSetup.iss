@@ -171,7 +171,7 @@ end;
 
 procedure RunSetupScript;
 var
-  PowerShell, Common, AdminResults, Summary: String;
+  PowerShell, Common, AdminResults, Summary, AdminNote: String;
   Lines: TArrayOfString;
   I, ResultCode: Integer;
 begin
@@ -185,12 +185,16 @@ begin
 
   WizardForm.StatusLabel.Caption := 'Setting up this PC: time zone, printer drivers, Chrome. A printer driver installer may open; finish it to continue.';
   Log('Admin part: ' + Common);
-  if not Exec(PowerShell, Common + ' -MachinePart -PreferChromeDownload -ResultFile "' + AdminResults + '"',
-              KitDir, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
-    Log('Admin part did not start: ' + SysErrorMessage(ResultCode));
+  if Exec(PowerShell, Common + ' -MachinePart -PreferChromeDownload -ResultFile "' + AdminResults + '"',
+          KitDir, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
+    AdminNote := 'PowerShell exit code ' + IntToStr(ResultCode)
+  else
+    AdminNote := 'PowerShell did not start: ' + SysErrorMessage(ResultCode);
+  StringChangeEx(AdminNote, '"', '''', True);
+  Log('Admin part: ' + AdminNote + ', results file present: ' + IntToStr(Ord(FileExists(AdminResults))));
 
   WizardForm.StatusLabel.Caption := 'Setting up the Windows user: region, taskbar, Farmora Tray...';
-  if not ExecAsOriginalUser(PowerShell, Common + ' -UserPart -AdminResultFile "' + AdminResults + '" -SummaryFile "' + Summary + '"',
+  if not ExecAsOriginalUser(PowerShell, Common + ' -UserPart -AdminResultFile "' + AdminResults + '" -SummaryFile "' + Summary + '" -AdminNote "' + AdminNote + '"',
               KitDir, SW_HIDE, ewWaitUntilTerminated, ResultCode) then
     Log('User part did not start: ' + SysErrorMessage(ResultCode));
 

@@ -78,7 +78,9 @@ param(
     # Internal (setup wizard): the per-user half, when the wizard already ran -MachinePart.
     [switch]$UserPart,
     [string]$AdminResultFile,
-    [string]$SummaryFile
+    [string]$SummaryFile,
+    # Internal (setup wizard): how the -MachinePart run ended, for the summary when it left no results.
+    [string]$AdminNote
 )
 
 $ErrorActionPreference = 'Stop'
@@ -345,9 +347,21 @@ function Invoke-MachineSteps {
 }
 
 if ($MachinePart) {
-    Invoke-MachineSteps
-    # -InputObject keeps a one-step list a JSON array (piping would unwrap it).
-    if ($ResultFile) { ConvertTo-Json -InputObject @($script:Results) -Depth 3 | Set-Content -Path $ResultFile -Encoding UTF8 }
+    $adminLog = Join-Path $env:TEMP ("farmora-setup-admin-{0:yyyyMMdd-HHmmss}.log" -f (Get-Date))
+    try { Start-Transcript -Path $adminLog | Out-Null } catch { }
+    try { Invoke-MachineSteps }
+    catch {
+        # Steps catch their own errors; this is an error between steps. Report it instead of
+        # leaving no results, so the summary says what stopped the admin steps.
+        $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'
+            Detail = "stopped early at line $($_.InvocationInfo.ScriptLineNumber): $($_.Exception.Message) (log: $adminLog)" })
+    }
+    finally {
+        # -InputObject with an array keeps a one-step list a JSON array (piping would unwrap it).
+        # Use ToArray(): ConvertTo-Json -InputObject @($list) throws "Argument types do not match".
+        if ($ResultFile) { ConvertTo-Json -InputObject $script:Results.ToArray() -Depth 3 | Set-Content -Path $ResultFile -Encoding UTF8 }
+        try { Stop-Transcript | Out-Null } catch { }
+    }
     exit 0
 }
 
@@ -374,20 +388,26 @@ if (-not $SkipChrome) { Write-Host "  Chrome will be closed while it updates." -
 
 # 1. Machine-wide steps: already run by the setup wizard, or in an elevated copy of this script.
 function Add-AdminResults([string]$Path) {
-    if (Test-Path $Path) {
+    if (-not (Test-Path $Path)) { return $false }
+    try {
         # Assign first: Windows PowerShell's ConvertFrom-Json emits a JSON array as ONE object,
         # so @(... | ConvertFrom-Json) would wrap the whole list as a single result.
         $adminResults = Get-Content $Path -Raw | ConvertFrom-Json
         foreach ($r in $adminResults) { $script:Results.Add($r) }
         Remove-Item $Path -ErrorAction SilentlyContinue
-        return $true
     }
-    return $false
+    catch {
+        $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'
+            Detail = "the admin steps ran, but their results could not be read: $($_.Exception.Message)" })
+    }
+    return $true
 }
 
 if ($UserPart) {
     if ($AdminResultFile -and -not (Add-AdminResults $AdminResultFile)) {
-        $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'; Detail = 'the admin steps ended without results' })
+        $how = if ($AdminNote) { " ($AdminNote)" } else { '' }
+        $script:Results.Add([pscustomobject]@{ Step = 'Admin steps'; Status = 'FAILED'
+            Detail = "the admin steps ended without results$how. Their log is farmora-setup-admin-*.log in the admin account's %TEMP%." })
     }
 }
 else {

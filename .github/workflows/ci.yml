@@ -47,6 +47,24 @@ jobs:
           }
           if ($failed) { exit 1 }
 
+      # Run the admin and cashier halves the way the wizard does, with every step skipped:
+      # checks the hand-off of results between them in Windows PowerShell 5.1.
+      - name: Dry-run setup script
+        shell: powershell
+        run: |
+          $skip = '-SkipTime', '-SkipTaskbar', '-SkipDrivers', '-SkipChrome', '-SkipPwa', '-SkipRegion', '-SkipTray'
+          $admin = Join-Path $env:RUNNER_TEMP 'admin-results.json'
+          $summary = Join-Path $env:RUNNER_TEMP 'summary.txt'
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup-ClientPC.ps1 @skip -MachinePart -ResultFile $admin
+          if (-not (Test-Path $admin)) { Write-Host "::error::-MachinePart wrote no results file"; exit 1 }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts\Setup-ClientPC.ps1 @skip -UserPart -AdminResultFile $admin -SummaryFile $summary
+          Get-Content $summary
+          $lines = Get-Content $summary
+          $skipped = @($lines | Where-Object { $_ -like 'SKIPPED *' }).Count
+          if (@($lines | Where-Object { $_ -like 'FAILED *' }).Count -gt 0 -or $skipped -ne 8) {
+            Write-Host "::error::Expected 8 SKIPPED steps and no FAILED, got $skipped SKIPPED"; exit 1
+          }
+
       # Compile the setup wizard with no payload (installers are bundled only by the Setup kit workflow).
       - name: Compile setup wizard
         shell: pwsh
