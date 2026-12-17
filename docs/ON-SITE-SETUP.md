@@ -84,7 +84,7 @@ The wizard runs `scripts/Setup-ClientPC.ps1`. You can also run the script direct
 | Printer drivers from the `drivers\` folder: `.inf` drivers for this Windows (x64/x86) installed silently; otherwise the vendor installer is opened for you to click through | Machine (admin) |
 | Google Chrome installed or updated from the Chrome Enterprise MSI (Chrome is closed while it updates) | Machine (admin) |
 | Farmora web app (default `https://prima.harten.id`) installed as a Chrome app with a desktop icon, by Chrome policy | Machine (admin) |
-| Region **Indonesia**, regional format **Indonesian (id-ID)** | Cashier user |
+| Region **Indonesia**, regional format **English (Indonesia) (en-ID)**, short date pinned to `dd/MM/yyyy` | Cashier user |
 | Taskbar search box and Cortana button hidden | Cashier user |
 | Farmora Tray installed with the matching `Setup.exe` (x64/x86), skipped if already installed; prints the API key and copies it to the clipboard | Cashier user |
 
@@ -122,7 +122,7 @@ How to run it:
 4. Approve the Windows admin prompt (enter admin credentials if the cashier is not an admin). The admin steps run in a second window that closes when it is done.
 5. Read the summary at the end. Each step shows `OK`, `SKIPPED` or `FAILED` with a reason. A failed step does not stop the others. Fix the cause and run the script again: running it twice is safe.
 6. Open Chrome once and wait up to a minute: Chrome installs the Farmora app and puts a **Farmora** icon on the desktop. Check `chrome://policy` lists `WebAppInstallForceList` with no error, and `chrome://apps` shows the app.
-7. Sign out and back in (or restart) so every app picks up the Indonesian regional format.
+7. Sign out and back in (or restart) so every app picks up the new regional format.
 
 Options (add them after `Setup-ClientPC.cmd`, or run the `.ps1` in PowerShell):
 
@@ -139,7 +139,7 @@ Notes:
 
 - The Chrome app comes from a policy, so Chrome shows **Managed by your organization** and staff cannot uninstall the app. Remove the value under `HKLM\SOFTWARE\Policies\Google\Chrome\WebAppInstallForceList` to undo it.
 - The app runs in the same Chrome profile as the browser, so the Farmora Tray API key saved in Farmora (5.1) is shared. Its desktop icon replaces the manual icon in 5.3.
-- The Indonesian format uses a comma as the decimal separator and `dd/MM/yyyy` dates in Windows apps.
+- English (Indonesia) shows dates as `dd/MM/yyyy` with English month and day names, and uses a comma as the decimal separator and a dot for thousands in Windows apps (e.g. Excel).
 - With the script done, continue with 2.0 (PDF app, if needed), then 2.2 step 5 onward (keep the API key), then sections 4–6. Sections 2.1 and 3 are already done.
 
 Without the wizard or the script, follow 2.0–2.3 below by hand.

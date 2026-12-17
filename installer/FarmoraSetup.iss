@@ -44,14 +44,14 @@ SetupLogging=yes
 
 [Messages]
 WelcomeLabel2=This prepares this PC for Farmora:%n%n- time zone, clock and region Indonesia%n- taskbar search and Cortana hidden%n- printer drivers%n- Google Chrome and the Farmora app%n- Farmora Tray%n%nBefore you continue:%n- Sign in to Windows as the CASHIER account. Region, taskbar and Farmora Tray are set for the Windows user who starts this setup.%n- Plug in the USB printers.%n- Chrome will be closed while it updates.
-FinishedLabelNoIcons=Farmora Setup has finished.%n%nNext: open Chrome once so it installs the Farmora app (a Farmora icon appears on the desktop), paste the Farmora Tray API key into Farmora's printer settings, then sign out and back in so every app uses the Indonesian format.
+FinishedLabelNoIcons=Farmora Setup has finished.%n%nNext: open Chrome once so it installs the Farmora app (a Farmora icon appears on the desktop), paste the Farmora Tray API key into Farmora's printer settings, then sign out and back in so every app uses the new date format (dd/mm/yyyy).
 
 [Tasks]
 Name: timezone; Description: "Set the time zone and sync the clock"; GroupDescription: "This PC:"
 Name: drivers;  Description: "Install printer drivers"; GroupDescription: "This PC:"
 Name: chrome;   Description: "Install or update Google Chrome"; GroupDescription: "This PC:"
 Name: pwa;      Description: "Install the Farmora app in Chrome, with a desktop icon"; GroupDescription: "This PC:"
-Name: region;   Description: "Region Indonesia, Indonesian date and number format"; GroupDescription: "The Windows user who started this setup:"
+Name: region;   Description: "Region Indonesia, format English (Indonesia), dates dd/mm/yyyy"; GroupDescription: "The Windows user who started this setup:"
 Name: taskbar;  Description: "Hide taskbar search and Cortana"; GroupDescription: "The Windows user who started this setup:"
 Name: tray;     Description: "Install Farmora Tray"; GroupDescription: "The Windows user who started this setup:"
 
